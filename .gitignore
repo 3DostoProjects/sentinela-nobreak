@@ -1,0 +1,11 @@
+# configuração da sua máquina
+nobreak.env
+*.env
+!*.env.example
+
+# arquivos gerados
+*.log
+.shutdown_por_bateria
+__pycache__/
+.venv/
+.DS_Store

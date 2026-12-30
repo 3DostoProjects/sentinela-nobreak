@@ -1,0 +1,724 @@
+[
+  {
+    "id": "nobreak_tab",
+    "type": "tab",
+    "label": "🔋 Nobreak",
+    "disabled": false,
+    "info": "Sentinela do Nobreak\nDostoiewsky Carvalho | DostoLab Tecnologia LTDA | https://dostolab.com.br\nLicença: veja o arquivo LICENSE",
+    "env": []
+  },
+  {
+    "id": "nb_inject",
+    "type": "inject",
+    "z": "nobreak_tab",
+    "name": "Poll 30s",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "30",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "3",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 120,
+    "y": 100,
+    "wires": [
+      [
+        "nb_http_health"
+      ]
+    ]
+  },
+  {
+    "id": "nb_http_health",
+    "type": "http request",
+    "z": "nobreak_tab",
+    "name": "GET /health",
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "http://127.0.0.1:9101/health",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 310,
+    "y": 100,
+    "wires": [
+      [
+        "nb_fn_state"
+      ]
+    ]
+  },
+  {
+    "id": "nb_fn_state",
+    "type": "function",
+    "z": "nobreak_tab",
+    "name": "Detectar mudança de estado",
+    "func": "// Parsing defensivo — handle erros de conexão e respostas não-JSON\nvar rawPayload = msg.payload;\nvar health = {};\n\nif (rawPayload && typeof rawPayload === 'object' && rawPayload.status) {\n    health = rawPayload;\n} else if (typeof rawPayload === 'string') {\n    try { health = JSON.parse(rawPayload); }\n    catch(e) { health = {status: 'servico_parado', timer_ativo: false}; }\n} else {\n    health = {status: 'servico_parado', timer_ativo: false};\n}\n\nvar status  = health.status      || 'servico_parado';\nvar timerAt = health.timer_ativo || false;\n\n// Contexto do flow: estado anterior e início do apagão\nvar prevState    = flow.get('prevState')    || '';\nvar bateriaStart = flow.get('bateriaStart') || null;\n\nvar now    = new Date();\nvar nowStr = now.toLocaleString('pt-BR', {timeZone: 'America/Sao_Paulo'});\n\n// Registra início do apagão\nif (status === 'bateria' && prevState !== 'bateria') {\n    flow.set('bateriaStart', now.getTime());\n}\n\n// Calcula duração ao restaurar energia\nvar duracao = '';\nif (status === 'rede' && prevState === 'bateria' && bateriaStart) {\n    var diffMs = now.getTime() - bateriaStart;\n    var mins   = Math.floor(diffMs / 60000);\n    var secs   = Math.floor((diffMs % 60000) / 1000);\n    duracao    = mins + 'min ' + secs + 's';\n    flow.set('bateriaStart', null);\n}\n\n// Detecta mudança de estado\nvar changed = (status !== prevState);\nif (changed) { flow.set('prevState', status); }\n\n// Labels com emoji para o dashboard\nvar labelMap = {\n    'rede':           '🟢 REDE',\n    'bateria':        '🔴 BATERIA',\n    'manutencao':     '🟡 MANUTENÇÃO',\n    'watchdog':       '⚠️ WATCHDOG',\n    'erro_serial':    '🔌 ERRO SERIAL',\n    'servico_parado': '🔧 SERVIÇO PARADO'\n};\n\nmsg.payload = {\n    statusLabel: labelMap[status] || ('❓ ' + status.toUpperCase()),\n    timerLabel:  timerAt ? '⏱️ SIM — timer ativo' : '✅ NÃO',\n    lastUpdate:  nowStr,\n    status:      status,\n    duracao:     duracao\n};\n\n// Saída 1: sempre (dashboard) | Saída 2: só se mudou (Telegram)\nif (changed) {\n    return [msg, {payload: {status: status, duracao: duracao, timestamp: nowStr}}];\n}\nreturn [msg, null];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 530,
+    "y": 100,
+    "wires": [
+      [
+        "nb_txt_status",
+        "nb_txt_timer",
+        "nb_txt_update"
+      ],
+      [
+        "nb_fn_tg"
+      ]
+    ]
+  },
+  {
+    "id": "nb_txt_status",
+    "type": "ui-text",
+    "z": "nobreak_tab",
+    "group": "nb_grp_status",
+    "order": 1,
+    "width": "12",
+    "height": "1",
+    "name": "Status",
+    "label": "⚡ Status",
+    "format": "{{msg.payload.statusLabel}}",
+    "layout": "col-center",
+    "style": false,
+    "font": "",
+    "fontSize": "24",
+    "color": "#ffffff",
+    "wrapText": false,
+    "className": "",
+    "value": "payload.statusLabel",
+    "valueType": "msg",
+    "x": 800,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "nb_txt_timer",
+    "type": "ui-text",
+    "z": "nobreak_tab",
+    "group": "nb_grp_status",
+    "order": 2,
+    "width": "6",
+    "height": "1",
+    "name": "Timer Shutdown",
+    "label": "Timer de Shutdown",
+    "format": "{{msg.payload.timerLabel}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": "14",
+    "color": "#ffffff",
+    "wrapText": false,
+    "className": "",
+    "value": "payload.timerLabel",
+    "valueType": "msg",
+    "x": 800,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "nb_txt_update",
+    "type": "ui-text",
+    "z": "nobreak_tab",
+    "group": "nb_grp_status",
+    "order": 3,
+    "width": "6",
+    "height": "1",
+    "name": "Última Atualização",
+    "label": "Última Atualização",
+    "format": "{{msg.payload.lastUpdate}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": "12",
+    "color": "#aaaaaa",
+    "wrapText": false,
+    "className": "",
+    "value": "payload.lastUpdate",
+    "valueType": "msg",
+    "x": 820,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "nb_fn_tg",
+    "type": "function",
+    "z": "nobreak_tab",
+    "name": "Formatar msg Telegram",
+    "func": "var d  = msg.payload;\nvar nl = String.fromCharCode(10);\n\n// Apenas estados relevantes geram notificação (servico_parado é ação manual)\nvar notificaveis = ['bateria', 'manutencao', 'rede', 'watchdog', 'erro_serial'];\nif (notificaveis.indexOf(d.status) < 0) { return null; }\n\nvar srv = 'Meu servidor';      // troque pelo nome da sua máquina\nvar ts  = d.timestamp;\n\nvar txt = {\n    'bateria':    '⚡ SEM ENERGIA!' + nl + 'Servidor: ' + srv + nl + 'Desligamento agendado' + nl + ts,\n    'manutencao': '🔧 Modo manutencao ativo' + nl + 'Servidor: ' + srv + nl + ts,\n    'rede':       '✅ Energia restaurada!' + nl + 'Servidor: ' + srv + (d.duracao ? nl + 'Apagao: ' + d.duracao : '') + nl + 'Timer cancelado' + nl + ts,\n    'watchdog':   '⚠️ Arduino sem resposta!' + nl + 'Servidor: ' + srv + nl + 'Watchdog ativado - verifique cabo USB' + nl + ts,\n    'erro_serial':'🔌 Erro na porta serial' + nl + 'Servidor: ' + srv + nl + 'Arduino desconectado (sem shutdown)' + nl + ts\n};\n\n// troque 0 pelo ID do seu chat no Telegram\nmsg.payload = {\n    chatId:  0,\n    type:    'message',\n    content: txt[d.status] || ('Status: ' + d.status + nl + ts)\n};\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 770,
+    "y": 200,
+    "wires": [
+      [
+        "nb_tg_sender"
+      ]
+    ]
+  },
+  {
+    "id": "nb_tg_sender",
+    "type": "telegram sender",
+    "z": "nobreak_tab",
+    "name": "Telegram Nobreak",
+    "bot": "nb_tg_bot",
+    "haserroroutput": true,
+    "outputs": 2,
+    "x": 980,
+    "y": 200,
+    "wires": [
+      [
+        "nb_dbg_tg_ok"
+      ],
+      [
+        "nb_dbg_tg_err"
+      ]
+    ]
+  },
+  {
+    "id": "nb_dbg_tg_ok",
+    "type": "debug",
+    "z": "nobreak_tab",
+    "name": "TG enviado OK",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1180,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "nb_dbg_tg_err",
+    "type": "debug",
+    "z": "nobreak_tab",
+    "name": "TG ERRO",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1180,
+    "y": 220,
+    "wires": []
+  },
+  {
+    "id": "nb_btn_manut_on",
+    "type": "ui-button",
+    "z": "nobreak_tab",
+    "group": "nb_grp_controls",
+    "name": "Manutenção ON",
+    "label": "🔧 Manutenção ON",
+    "order": 1,
+    "width": "4",
+    "height": "1",
+    "emulateClick": false,
+    "tooltip": "Ativa modo manutenção no servidor",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "on",
+    "payloadType": "str",
+    "topic": "manutencao",
+    "topicType": "str",
+    "buttonColor": "#f39c12",
+    "textColor": "#ffffff",
+    "iconColor": "",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "pointerdownPayload": "",
+    "pointerdownPayloadType": "str",
+    "enablePointerup": false,
+    "pointerupPayload": "",
+    "pointerupPayloadType": "str",
+    "x": 130,
+    "y": 340,
+    "wires": [
+      [
+        "nb_chg_manut_on"
+      ]
+    ]
+  },
+  {
+    "id": "nb_btn_manut_off",
+    "type": "ui-button",
+    "z": "nobreak_tab",
+    "group": "nb_grp_controls",
+    "name": "Manutenção OFF",
+    "label": "✅ Manutenção OFF",
+    "order": 2,
+    "width": "4",
+    "height": "1",
+    "emulateClick": false,
+    "tooltip": "Desativa modo manutenção no servidor",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "off",
+    "payloadType": "str",
+    "topic": "manutencao",
+    "topicType": "str",
+    "buttonColor": "#27ae60",
+    "textColor": "#ffffff",
+    "iconColor": "",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "pointerdownPayload": "",
+    "pointerdownPayloadType": "str",
+    "enablePointerup": false,
+    "pointerupPayload": "",
+    "pointerupPayloadType": "str",
+    "x": 130,
+    "y": 400,
+    "wires": [
+      [
+        "nb_chg_manut_off"
+      ]
+    ]
+  },
+  {
+    "id": "nb_btn_cancel",
+    "type": "ui-button",
+    "z": "nobreak_tab",
+    "group": "nb_grp_controls",
+    "name": "Cancelar Shutdown",
+    "label": "⛔ Cancelar Shutdown",
+    "order": 3,
+    "width": "4",
+    "height": "1",
+    "emulateClick": false,
+    "tooltip": "Para o timer de shutdown agendado",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "cancel",
+    "payloadType": "str",
+    "topic": "shutdown",
+    "topicType": "str",
+    "buttonColor": "#e74c3c",
+    "textColor": "#ffffff",
+    "iconColor": "",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "pointerdownPayload": "",
+    "pointerdownPayloadType": "str",
+    "enablePointerup": false,
+    "pointerupPayload": "",
+    "pointerupPayloadType": "str",
+    "x": 140,
+    "y": 460,
+    "wires": [
+      [
+        "nb_chg_cancel"
+      ]
+    ]
+  },
+  {
+    "id": "nb_chg_manut_on",
+    "type": "change",
+    "z": "nobreak_tab",
+    "name": "label: Manut ON",
+    "rules": [
+      {
+        "t": "set",
+        "p": "actionLabel",
+        "pt": "msg",
+        "to": "🔧 Manutenção ON ativada",
+        "tot": "str"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 300,
+    "y": 340,
+    "wires": [
+      [
+        "nb_http_manut_on"
+      ]
+    ]
+  },
+  {
+    "id": "nb_chg_manut_off",
+    "type": "change",
+    "z": "nobreak_tab",
+    "name": "label: Manut OFF",
+    "rules": [
+      {
+        "t": "set",
+        "p": "actionLabel",
+        "pt": "msg",
+        "to": "✅ Manutenção OFF desativada",
+        "tot": "str"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 300,
+    "y": 400,
+    "wires": [
+      [
+        "nb_http_manut_off"
+      ]
+    ]
+  },
+  {
+    "id": "nb_chg_cancel",
+    "type": "change",
+    "z": "nobreak_tab",
+    "name": "label: Cancel",
+    "rules": [
+      {
+        "t": "set",
+        "p": "actionLabel",
+        "pt": "msg",
+        "to": "⛔ Timer de shutdown cancelado",
+        "tot": "str"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 300,
+    "y": 460,
+    "wires": [
+      [
+        "nb_http_cancel"
+      ]
+    ]
+  },
+  {
+    "id": "nb_http_manut_on",
+    "type": "http request",
+    "z": "nobreak_tab",
+    "name": "POST /manutencao/on",
+    "method": "POST",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "http://127.0.0.1:9101/manutencao/on",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 510,
+    "y": 340,
+    "wires": [
+      [
+        "nb_fn_feedback",
+        "nb_delay_poll"
+      ]
+    ]
+  },
+  {
+    "id": "nb_http_manut_off",
+    "type": "http request",
+    "z": "nobreak_tab",
+    "name": "POST /manutencao/off",
+    "method": "POST",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "http://127.0.0.1:9101/manutencao/off",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 510,
+    "y": 400,
+    "wires": [
+      [
+        "nb_fn_feedback",
+        "nb_delay_poll"
+      ]
+    ]
+  },
+  {
+    "id": "nb_http_cancel",
+    "type": "http request",
+    "z": "nobreak_tab",
+    "name": "POST /shutdown/cancel",
+    "method": "POST",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "http://127.0.0.1:9101/shutdown/cancel",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 510,
+    "y": 460,
+    "wires": [
+      [
+        "nb_fn_feedback",
+        "nb_delay_poll"
+      ]
+    ]
+  },
+  {
+    "id": "nb_delay_poll",
+    "type": "delay",
+    "z": "nobreak_tab",
+    "name": "espera 5s re-poll",
+    "pauseType": "delay",
+    "timeout": "5",
+    "timeoutUnits": "seconds",
+    "rate": "1",
+    "nbRateUnits": "1",
+    "rateUnits": "second",
+    "randomFirst": "1",
+    "randomLast": "5",
+    "randomUnits": "seconds",
+    "drop": false,
+    "allowrate": false,
+    "outputs": 1,
+    "x": 830,
+    "y": 460,
+    "wires": [
+      [
+        "nb_http_health"
+      ]
+    ]
+  },
+  {
+    "id": "nb_fn_feedback",
+    "type": "function",
+    "z": "nobreak_tab",
+    "name": "Formatar feedback",
+    "func": "var now = new Date().toLocaleString('pt-BR', {timeZone: 'America/Sao_Paulo'});\n// msg.actionLabel é setado pelo change node antes do http request e sobrevive\nvar label = msg.actionLabel || 'Concluído';\n// Se o HTTP request retornou erro (statusCode != 200), indica no log\nvar resp = msg.payload;\nvar ok = (msg.statusCode === 200 && resp && resp.ok);\nvar statusStr = ok ? '✓' : '✗ ERRO ' + (msg.statusCode || '?');\nmsg.payload = '[' + now + '] ' + statusStr + ' ' + label;\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 830,
+    "y": 380,
+    "wires": [
+      [
+        "nb_txt_feedback"
+      ]
+    ]
+  },
+  {
+    "id": "nb_txt_feedback",
+    "type": "ui-text",
+    "z": "nobreak_tab",
+    "group": "nb_grp_log",
+    "order": 1,
+    "width": "12",
+    "height": "1",
+    "name": "Feedback",
+    "label": "Última ação",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": "12",
+    "color": "#aaaaaa",
+    "wrapText": false,
+    "className": "",
+    "value": "payload",
+    "valueType": "msg",
+    "x": 1040,
+    "y": 380,
+    "wires": []
+  },
+  {
+    "id": "nb_grp_status",
+    "type": "ui-group",
+    "name": "Status do Nobreak",
+    "page": "nb_page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "nb_tg_bot",
+    "type": "telegram bot",
+    "botname": "seu_bot",
+    "usernames": "",
+    "chatids": "",
+    "baseapiurl": "",
+    "testenvironment": false,
+    "updatemode": "polling",
+    "pollinterval": 300,
+    "usesocks": false,
+    "sockshost": "",
+    "socksprotocol": "socks5",
+    "socksport": 6667,
+    "socksusername": "anonymous",
+    "sockspassword": "",
+    "bothost": "",
+    "botpath": "",
+    "localbothost": "0.0.0.0",
+    "localbotport": 8443,
+    "publicbotport": 8443,
+    "privatekey": "",
+    "certificate": "",
+    "useselfsignedcertificate": false,
+    "sslterminated": false,
+    "verboselogging": false
+  },
+  {
+    "id": "nb_grp_controls",
+    "type": "ui-group",
+    "name": "Controles",
+    "page": "nb_page",
+    "width": "12",
+    "height": "1",
+    "order": 2,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "nb_grp_log",
+    "type": "ui-group",
+    "name": "Log de Ações",
+    "page": "nb_page",
+    "width": "12",
+    "height": "1",
+    "order": 3,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "nb_page",
+    "type": "ui-page",
+    "name": "Nobreak Monitor",
+    "ui": "nb_ui_base",
+    "path": "/nobreak",
+    "icon": "mdi-battery-alert",
+    "layout": "notebook",
+    "theme": "nb_theme",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": "0",
+        "cols": "3"
+      },
+      {
+        "name": "Tablet",
+        "px": "576",
+        "cols": "6"
+      },
+      {
+        "name": "Small Desktop",
+        "px": "768",
+        "cols": "9"
+      },
+      {
+        "name": "Desktop",
+        "px": "1024",
+        "cols": "12"
+      }
+    ],
+    "order": 4,
+    "className": "",
+    "visible": true,
+    "disabled": false
+  },
+  {
+    "id": "nb_ui_base",
+    "type": "ui-base",
+    "name": "Painel",
+    "path": "/dashboard",
+    "appIcon": "",
+    "includeClientData": true,
+    "acceptsClientConfig": [
+      "ui-notification",
+      "ui-control"
+    ],
+    "showPathInSidebar": false,
+    "headerContent": "page",
+    "navigationStyle": "default",
+    "titleBarStyle": "default",
+    "showReconnectNotification": true,
+    "notificationDisplayTime": 1,
+    "showDisconnectNotification": true,
+    "allowInstall": false
+  },
+  {
+    "id": "nb_theme",
+    "type": "ui-theme",
+    "name": "Tema Sentinela",
+    "colors": {
+      "surface": "#83180e",
+      "primary": "#00ff00",
+      "bgPage": "#0b0c10",
+      "groupBg": "#0b0c10",
+      "groupOutline": "#cccccc"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "4px",
+      "widgetGap": "12px"
+    }
+  },
+  {
+    "id": "nb_global",
+    "type": "global-config",
+    "env": [],
+    "modules": {
+      "@flowfuse/node-red-dashboard": "1.30.2",
+      "node-red-contrib-telegrambot": "17.1.3"
+    }
+  }
+]

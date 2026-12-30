@@ -1,0 +1,21 @@
+# Sentinela do Nobreak: serviço do systemd
+# Dostoiewsky Carvalho | DostoLab Tecnologia LTDA | https://dostolab.com.br
+# Licença: veja o arquivo LICENSE
+[Unit]
+Description=Sentinela do Nobreak
+After=multi-user.target
+Wants=multi-user.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/sentinela-nobreak/nobreak.env
+ExecStart=/usr/bin/python3 /opt/sentinela-nobreak/nobreak_monitor.py
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+# Root necessário para acessar /dev/ttyUSB0 e executar systemctl poweroff
+User=root
+
+[Install]
+WantedBy=multi-user.target
